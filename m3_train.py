@@ -1,6 +1,5 @@
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import mean_squared_error, r2_score
@@ -8,14 +7,13 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data import DataLoader, TensorDataset
+import joblib
 import os
 import copy
 
 DATASET_CSV = "training_dataset.csv"
 MODEL_SAVE_DIR = "emulator_models"
-PLOT_DIR = "emulator_plots"
 os.makedirs(MODEL_SAVE_DIR, exist_ok=True)
-os.makedirs(PLOT_DIR, exist_ok=True)
 
 TRAIN_ENSEMBLE = True
 N_ENSEMBLE = 5
@@ -37,7 +35,6 @@ feature_cols = [
     "young_old_mode",
 ]
 target_cols = ["P_interaction", "mean_time"]
-
 SIGMA_BIRTH_RANGE = (1, 25)
 
 print("Loading dataset...")
@@ -45,7 +42,6 @@ df = pd.read_csv(DATASET_CSV)
 X = df[feature_cols].values.astype(np.float32)
 y = df[target_cols].values.astype(np.float32)
 
-# Train/val/test split
 X_train, X_temp, y_train, y_temp = train_test_split(
     X, y, test_size=0.3, random_state=42
 )
@@ -53,9 +49,9 @@ X_val, X_test, y_val, y_test = train_test_split(
     X_temp, y_temp, test_size=0.5, random_state=42
 )
 
-# Scale features
 scaler = StandardScaler()
 X_train = scaler.fit_transform(X_train)
+joblib.dump(scaler, os.path.join(MODEL_SAVE_DIR, "scaler.pkl"))
 X_val = scaler.transform(X_val)
 X_test = scaler.transform(X_test)
 
@@ -99,7 +95,7 @@ class EmulatorMLP(nn.Module):
         return self.net(x)
 
 
-def train_single_model(seed, return_losses=False):
+def train_single_model(seed):
     torch.manual_seed(seed)
     np.random.seed(seed)
 
@@ -113,8 +109,6 @@ def train_single_model(seed, return_losses=False):
     best_val_loss = float("inf")
     best_model_state = None
     epochs_no_improve = 0
-    train_losses = []
-    val_losses = []
 
     for epoch in range(EPOCHS):
         model.train()
@@ -127,7 +121,6 @@ def train_single_model(seed, return_losses=False):
             optimizer.step()
             train_loss += loss.item() * batch_X.size(0)
         train_loss /= len(train_loader.dataset)
-        train_losses.append(train_loss)
 
         model.eval()
         val_loss = 0.0
@@ -137,7 +130,6 @@ def train_single_model(seed, return_losses=False):
                 loss = criterion(outputs, batch_y)
                 val_loss += loss.item() * batch_X.size(0)
         val_loss /= len(val_loader.dataset)
-        val_losses.append(val_loss)
 
         scheduler.step(val_loss)
 
@@ -151,8 +143,6 @@ def train_single_model(seed, return_losses=False):
                 break
 
     model.load_state_dict(best_model_state)
-    if return_losses:
-        return model, (train_losses, val_losses)
     return model
 
 
@@ -168,30 +158,18 @@ if TRAIN_ENSEMBLE:
             os.path.join(MODEL_SAVE_DIR, f"emulator_ensemble_{i}.pt"),
         )
 else:
-    print("Training single model...")
-    model = train_single_model(seed=42)
-    ensemble = [model]
-    torch.save(model.state_dict(), os.path.join(MODEL_SAVE_DIR, "emulator_single.pt"))
-
-
-print("Generating training loss plot...")
-model_for_plot, (train_losses, val_losses) = train_single_model(
-    seed=42, return_losses=True
-)
-epochs = range(1, len(train_losses) + 1)
-
-plt.figure(figsize=(8, 5))
-plt.plot(epochs, train_losses, label="Training loss")
-plt.plot(epochs, val_losses, label="Validation loss")
-plt.xlabel("Epoch")
-plt.ylabel("MSE loss")
-plt.title("Training and validation loss")
-plt.legend()
-plt.grid(alpha=0.3)
-plt.tight_layout()
-plt.savefig(os.path.join(PLOT_DIR, "training_loss.pdf"))
-plt.close()
-print("Training loss plot saved.")
+    print("Loading pre‑trained ensemble...")
+    ensemble = []
+    for i in range(N_ENSEMBLE):
+        model = EmulatorMLP(input_dim=len(feature_cols), output_dim=len(target_cols))
+        state = torch.load(
+            os.path.join(MODEL_SAVE_DIR, f"emulator_ensemble_{i}.pt"),
+            map_location=torch.device("cpu"),
+            weights_only=True,
+        )
+        model.load_state_dict(state)
+        model.eval()
+        ensemble.append(model)
 
 print("\nEvaluating on test set...")
 all_preds = []
@@ -206,7 +184,6 @@ for model in ensemble:
 all_preds = np.array(all_preds)  # (N_ens, N_test, 2)
 mean_pred = all_preds.mean(axis=0)
 std_pred = all_preds.std(axis=0)
-
 y_test_np = y_test_t.numpy()
 
 rmse_P = np.sqrt(mean_squared_error(y_test_np[:, 0], mean_pred[:, 0]))
@@ -220,99 +197,4 @@ mae_T = np.mean(np.abs(y_test_np[:, 1] - mean_pred[:, 1]))
 print(f"P_interaction -> RMSE: {rmse_P:.4f}, R²: {r2_P:.4f}, MAE: {mae_P:.4f}")
 print(f"mean_time     -> RMSE: {rmse_T:.4f}, R²: {r2_T:.4f}, MAE: {mae_T:.4f}")
 
-fig, axes = plt.subplots(1, 2, figsize=(12, 5))
-
-# P_interaction
-axes[0].errorbar(
-    y_test_np[:, 0],
-    mean_pred[:, 0],
-    yerr=std_pred[:, 0] if TRAIN_ENSEMBLE else None,
-    fmt="o",
-    alpha=0.3,
-    markersize=2,
-    capsize=0,
-)
-axes[0].plot([0, 1], [0, 1], "k--")
-axes[0].set_xlabel("True P_interaction")
-axes[0].set_ylabel("Predicted P_interaction")
-axes[0].set_title(f"P_interaction (RMSE={rmse_P:.3f}, R²={r2_P:.3f})")
-
-tmax = max(y_test_np[:, 1].max(), mean_pred[:, 1].max())
-axes[1].errorbar(
-    y_test_np[:, 1],
-    mean_pred[:, 1],
-    yerr=std_pred[:, 1] if TRAIN_ENSEMBLE else None,
-    fmt="o",
-    alpha=0.3,
-    markersize=2,
-    capsize=0,
-)
-axes[1].plot([0, tmax], [0, tmax], "k--")
-axes[1].set_xlabel("True mean_time (Myr)")
-axes[1].set_ylabel("Predicted mean_time (Myr)")
-axes[1].set_title(f"Mean time (RMSE={rmse_T:.3f}, R²={r2_T:.3f})")
-
-plt.tight_layout()
-plt.savefig(os.path.join(PLOT_DIR, "pred_vs_true.pdf"))
-plt.close()
-print("Validation plot saved.")
-
-print("Generating dense phase‑space map...")
-fixed = {
-    "T_young": 5.0,
-    "T_old": 5.0,
-    "k": 10,
-    "local": 1,
-    "correlated": 1,
-    "young_old_mode": 1,
-}
-
-R_grid = np.linspace(10, 535, 200)
-sig_grid = np.linspace(*SIGMA_BIRTH_RANGE, 200)
-RR, SS = np.meshgrid(R_grid, sig_grid)
-
-X_grid = np.column_stack(
-    [
-        RR.ravel(),
-        SS.ravel(),
-        np.full_like(RR.ravel(), fixed["T_young"]),
-        np.full_like(RR.ravel(), fixed["T_old"]),
-        np.full_like(RR.ravel(), fixed["k"]),
-        np.full_like(RR.ravel(), fixed["local"]),
-        np.full_like(RR.ravel(), fixed["correlated"]),
-        np.full_like(RR.ravel(), fixed["young_old_mode"]),
-    ]
-).astype(np.float32)
-
-X_grid_scaled = scaler.transform(X_grid)
-X_grid_t = torch.tensor(X_grid_scaled, dtype=torch.float32)
-
-grid_preds = []
-for model in ensemble:
-    model.eval()
-    with torch.no_grad():
-        pred = model(X_grid_t).numpy()
-    grid_preds.append(pred)
-grid_preds = np.array(grid_preds)  # (N_ens, N_grid, 2)
-P_mean = grid_preds[:, :, 0].mean(axis=0).reshape(RR.shape)
-P_std = grid_preds[:, :, 0].std(axis=0).reshape(RR.shape)
-
-fig, axes = plt.subplots(1, 2, figsize=(14, 6))
-c1 = axes[0].contourf(RR, SS, P_mean, levels=50, cmap="viridis")
-plt.colorbar(c1, ax=axes[0], label="P_interaction (mean)")
-axes[0].set_xlabel("Interaction radius R (pc)")
-axes[0].set_ylabel("Birth spread σ_birth (Myr)")
-axes[0].set_title("Emulator: P_interaction(R, σ_birth)")
-
-c2 = axes[1].contourf(RR, SS, P_std, levels=50, cmap="plasma")
-plt.colorbar(c2, ax=axes[1], label="Uncertainty (std)")
-axes[1].set_xlabel("Interaction radius R (pc)")
-axes[1].set_ylabel("Birth spread σ_birth (Myr)")
-axes[1].set_title("Ensemble uncertainty")
-
-plt.tight_layout()
-plt.savefig(os.path.join(PLOT_DIR, "phase_space_map.pdf"))
-plt.close()
-print("Phase-space map saved.")
-
-print("\nAll done. Models and plots saved in:", MODEL_SAVE_DIR, PLOT_DIR)
+print("\nModel training complete.")

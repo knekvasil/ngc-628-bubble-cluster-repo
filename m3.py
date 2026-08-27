@@ -11,10 +11,10 @@ N_SAMPLES = 10000
 DT = 0.1
 R_LIST = np.arange(10, 535, 25)
 
-POS_FILE = "data/cluster_positions.csv"
+POS_FILE = "data/cluster_movement.csv"
 CURVE_FILE = "data/628_rotcurv_Aniyan18.txt"
 SURV_FILE = "data/P_existed_xMyr_ago_299.csv"
-OUTPUT_CSV = "training_dataset.csv"
+OUTPUT_CSV = "data/training_dataset.csv"
 
 GALCNTX = 2211.4
 GALCNTY = 3286.3
@@ -46,6 +46,33 @@ def load_rotation_curve(curve_file, min_radius_kpc=0.5):
 vrot_interp = load_rotation_curve(CURVE_FILE)
 
 
+def load_cluster_age_survival(surv_file):
+    df = pd.read_csv(surv_file)
+    age_cols = [c for c in df.columns if c.startswith("t_")]
+    ages = np.array([float(c.replace("t_", "").replace("Myr", "")) for c in age_cols])
+    sort_idx = np.argsort(ages)
+    ages = ages[sort_idx]
+    survival = df.iloc[:, sort_idx].values
+    return ages, survival
+
+
+def sample_birth_time_from_cluster_pdf(cluster_idx, ages, survival):
+    S = survival[cluster_idx]
+
+    if np.any(np.diff(S) > 0):
+        S = np.minimum.accumulate(S)
+
+    S0 = S[0]
+    cdf = 1.0 - (S / S0)
+
+    cdf = np.clip(cdf, 0, 1)
+
+    u = np.random.random()
+    idx = np.searchsorted(cdf, u)
+    idx = min(idx, len(ages) - 1)
+    return ages[idx]
+
+
 def omega_at_position(x_pix, y_pix, rotation_sign=-1):
     dx = x_pix - GALCNTX
     dy = y_pix - GALCNTY
@@ -67,7 +94,6 @@ def rotate_position(x, y, omega, delta_t):
     return GALCNTX + dx * cos_t - dy * sin_t, GALCNTY + dx * sin_t + dy * cos_t
 
 
-# survival data
 df_surv = pd.read_csv(SURV_FILE)
 times_str = [c.replace("t_", "").replace("Myr", "") for c in df_surv.columns]
 times = np.array([float(t) for t in times_str])
@@ -93,6 +119,8 @@ positions = np.column_stack([x0, y0])
 n_clusters = len(positions)
 tree = KDTree(positions)
 
+ages, survival = load_cluster_age_survival(SURV_FILE)
+
 
 def sample_birth_time_uniform():
     return np.random.uniform(0, BIRTH_TIME_MAX)
@@ -117,12 +145,18 @@ def sample_position_local(ref_idx, k):
     return positions[chosen].copy()
 
 
-def sample_cluster(pos=None, birth_time=None):
+def sample_cluster(cluster_idx=None, pos=None, birth_time=None):
+    if cluster_idx is None:
+        cluster_idx = np.random.randint(n_clusters)
+
     if pos is None:
-        pos = sample_position_global()
+        pos = positions[cluster_idx].copy()
+
     omega, _, _ = omega_at_position(pos[0], pos[1])
+
     if birth_time is None:
-        birth_time = sample_birth_time_uniform()
+        birth_time = sample_birth_time_from_cluster_pdf(cluster_idx, ages, survival)
+
     lifetime = sample_lifetime()
     return pos, omega, birth_time, lifetime
 
@@ -253,3 +287,4 @@ df = pd.DataFrame(rows)
 df.to_csv(OUTPUT_CSV, index=False)
 print(f"Dataset saved to {OUTPUT_CSV} ({len(df)} rows)")
 print("Done.")
+

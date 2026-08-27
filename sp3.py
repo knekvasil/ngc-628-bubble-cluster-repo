@@ -1,3 +1,4 @@
+# sp3.py
 import numpy as np
 from scipy.spatial import distance_matrix
 import pandas as pd
@@ -26,11 +27,9 @@ P_physics = sig_inner * sig_outer
 
 
 def simulate_random_distances(n_rand=20000):
-    xmin, xmax = working_df["x"].min(), working_df["x"].max()
-    ymin, ymax = working_df["y"].min(), working_df["y"].max()
-    xr = np.random.uniform(xmin, xmax, n_rand)
-    yr = np.random.uniform(ymin, ymax, n_rand)
-    random_points = np.vstack([xr, yr]).T
+    idx = np.random.randint(0, len(cluster_coords), n_rand)
+    random_points = cluster_coords[idx].copy()
+    random_points += np.random.normal(0, 1.0, size=random_points.shape)
     D_center_rand = distance_matrix(random_points, bubble_coords)
     Delta_rand = D_center_rand - R
     return Delta_rand
