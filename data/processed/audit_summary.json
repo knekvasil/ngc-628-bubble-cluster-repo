@@ -1,0 +1,93 @@
+{
+  "adopted": {
+    "distance_mpc": 9.84,
+    "pc_per_arcsec": 47.7,
+    "ra_centre_deg": 24.17404,
+    "dec_centre_deg": 15.78347,
+    "legacy_bubble_pc_per_unit": 5.270328356323889,
+    "legacy_cluster_pc_per_pixel": 2.220981142620127
+  },
+  "full_cleaned_bubbles": {
+    "n": 2702,
+    "radius_pc_min": 6.0,
+    "radius_pc_median": 31.0,
+    "radius_pc_max": 534.0
+  },
+  "legacy_bubbles": {
+    "n": 30,
+    "radius_pc_min": 104.00000081342863,
+    "radius_pc_median": 173.50000003943586,
+    "radius_pc_max": 552.0000148580856,
+    "n_in_raw_A": 30,
+    "n_in_cleaned": 20,
+    "n_on_bad_list": 10,
+    "n_clean": 20,
+    "bad_ids": [
+      110,
+      255,
+      1222,
+      1357,
+      1414,
+      1506,
+      1507,
+      1520,
+      1554,
+      1609
+    ],
+    "clean_ids": [
+      98,
+      99,
+      228,
+      390,
+      427,
+      482,
+      583,
+      607,
+      736,
+      761,
+      811,
+      884,
+      931,
+      949,
+      998,
+      1078,
+      1117,
+      1126,
+      1358,
+      1555
+    ],
+    "all_from_raw_A": true,
+    "scale_ratio_unique": [
+      5.270328214,
+      5.270328315,
+      5.270328365,
+      5.270328376,
+      5.270328378,
+      5.270328381,
+      5.270328394,
+      5.270328395,
+      5.270328401,
+      5.270328408,
+      5.27032841,
+      5.270328428,
+      5.27032843,
+      5.270328434,
+      5.27032844,
+      5.270328447
+    ]
+  },
+  "clusters": {
+    "legacy_c_b": 1471,
+    "phangs_human": 579,
+    "phangs_machine": 2257,
+    "legacy_age_coverage": "none (no per-cluster ages in c_b)",
+    "phangs_human_age_median_myr": 19.0,
+    "phangs_machine_age_median_myr": 56.0
+  },
+  "notes": [
+    "The legacy 30-bubble sample is not the cleaned PHANGS-JWST catalogue.",
+    "10 of the 30 legacy bubbles are on badBubbles.txt; only 20 are clean.",
+    "Legacy bubble radii use 5.270328 pc per catalogue unit; the old simulation used 2.220981 pc/px.",
+    "P_existed_xMyr_ago_299.csv is P(age > t), not a survival probability."
+  ]
+}
